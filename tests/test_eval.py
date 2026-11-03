@@ -1,5 +1,7 @@
 """Tests for eval/scorer.py and eval/worker.py."""
 
+import asyncio
+
 import pytest
 from sqlalchemy import text
 
@@ -123,3 +125,37 @@ async def test_run_once_skips_llm_judge_without_api_key(
             for row in conn.execute(text("SELECT method FROM eval_results")).fetchall()
         }
     assert methods == {"confidence"}
+
+
+async def _run_forever_until_first_sleep(monkeypatch, batch_results):
+    """Run worker.run_forever, stopping at its first sleep. Returns poll count."""
+    polls = iter(batch_results)
+    poll_count = 0
+
+    async def fake_poll():
+        nonlocal poll_count
+        poll_count += 1
+        return next(polls)
+
+    async def stop_on_sleep(seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(worker, "_poll", fake_poll)
+    monkeypatch.setattr(worker.asyncio, "sleep", stop_on_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await worker.run_forever()
+    return poll_count
+
+
+async def test_run_forever_drains_a_backlog_before_sleeping(monkeypatch):
+    full = worker.BATCH_SIZE
+
+    polls = await _run_forever_until_first_sleep(monkeypatch, [full, full, 3])
+
+    assert polls == 3
+
+
+async def test_run_forever_sleeps_when_caught_up(monkeypatch):
+    polls = await _run_forever_until_first_sleep(monkeypatch, [0])
+
+    assert polls == 1

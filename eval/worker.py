@@ -75,6 +75,19 @@ async def run_once(db: AsyncSession) -> int:
     return len(predictions)
 
 
+async def _poll() -> int:
+    """Score one batch in a fresh session. Returns 0 if the poll failed."""
+    try:
+        async with SessionLocal() as db:
+            scored = await run_once(db)
+    except Exception:
+        logger.exception("eval_worker_poll_failed")
+        return 0
+    if scored:
+        logger.info("predictions_scored", count=scored)
+    return scored
+
+
 async def run_forever() -> None:
     """Poll indefinitely, scoring new predictions as they appear."""
     logger.info(
@@ -83,14 +96,10 @@ async def run_forever() -> None:
         batch_size=BATCH_SIZE,
     )
     while True:
-        try:
-            async with SessionLocal() as db:
-                scored = await run_once(db)
-            if scored:
-                logger.info("predictions_scored", count=scored)
-        except Exception:
-            logger.exception("eval_worker_poll_failed")
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        # A full batch means there's a backlog, so go straight back for more
+        # rather than capping throughput at BATCH_SIZE per poll interval.
+        if await _poll() < BATCH_SIZE:
+            await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
