@@ -1,4 +1,4 @@
-.PHONY: install install-dev lint format typecheck test test-cov up down clean
+.PHONY: install install-dev lint format typecheck test test-cov up down logs clean
 
 install:
 	pip install -e .
@@ -28,6 +28,9 @@ up:
 
 down:
 	docker compose -f infra/docker-compose.yml down
+
+logs:
+	docker compose -f infra/docker-compose.yml logs -f gateway eval-worker drift-detector
 
 clean:
 	find . -type d -name __pycache__ -exec rm -rf {} +

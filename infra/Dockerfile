@@ -4,7 +4,8 @@ FROM python:3.11-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/opt/hf-cache
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
@@ -12,8 +13,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# CPU-only PyTorch. The default PyPI wheel on x86_64 bundles CUDA libraries
+# worth several GB that a CPU-only service never loads.
+RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
+
 COPY pyproject.toml .
 RUN pip install -e .
+
+# Bake the model weights into the image, so containers start without
+# reaching the HuggingFace Hub and every replica serves identical weights.
+# Must match _MODEL_NAME in gateway/models/model.py.
+ARG MODEL_NAME=distilbert-base-uncased-finetuned-sst-2-english
+RUN python -c "from transformers import pipeline; pipeline('text-classification', model='${MODEL_NAME}')"
 
 COPY . .
 
@@ -21,16 +32,20 @@ COPY . .
 FROM python:3.11-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HF_HOME=/opt/hf-cache \
+    HF_HUB_OFFLINE=1 \
+    LOG_FORMAT=json
+
+RUN useradd --create-home --shell /usr/sbin/nologin appuser
 
 WORKDIR /app
 
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
-COPY --from=builder /app /app
+COPY --from=builder --chown=appuser:appuser /opt/hf-cache /opt/hf-cache
+COPY --from=builder --chown=appuser:appuser /app /app
 
-RUN useradd --create-home --shell /usr/sbin/nologin appuser && \
-    chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000

@@ -1,3 +1,16 @@
+# The gateway, migrate job and both background workers share one image.
+x-app: &app
+  image: ml-serving-platform:local
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+  environment: &app-env
+    DATABASE_URL: postgresql+asyncpg://mlserving:mlserving@postgres:5432/mlserving
+    REDIS_URL: redis://redis:6379
+    API_KEY: ${API_KEY:-dev}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    LOG_FORMAT: ${LOG_FORMAT:-json}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -9,6 +22,11 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlserving"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   redis:
     image: redis:7-alpine
@@ -17,19 +35,68 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # One-shot job: brings the schema up to date, then exits. Everything that
+  # touches the database waits for it to finish successfully.
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   gateway:
-    build:
-      context: ..
-      dockerfile: infra/Dockerfile
+    <<: *app
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://mlserving:mlserving@postgres:5432/mlserving
-      REDIS_URL: redis://redis:6379
+      <<: *app-env
+      SHADOW_ENABLED: ${SHADOW_ENABLED:-false}
     depends_on:
-      - postgres
-      - redis
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  eval-worker:
+    <<: *app
+    command: ["python", "-m", "eval.worker"]
+    environment:
+      <<: *app-env
+      # Empty unless exported in your shell; LLM-judge scoring is skipped then.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EVAL_MODEL: ${OPENAI_EVAL_MODEL:-gpt-4o-mini}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  drift-detector:
+    <<: *app
+    command: ["python", "-m", "eval.drift"]
+    environment:
+      <<: *app-env
+      DRIFT_CHECK_INTERVAL_SECONDS: ${DRIFT_CHECK_INTERVAL_SECONDS:-3600}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
   prometheus:
     image: prom/prometheus:latest
