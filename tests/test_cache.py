@@ -1,5 +1,9 @@
 """Integration tests for the Redis prediction cache and /metrics/cache."""
 
+from redis.exceptions import ConnectionError as RedisConnectionError
+
+from gateway import cache
+
 API_KEY_HEADER = {"X-API-Key": "dev"}
 
 
@@ -61,3 +65,18 @@ def test_metrics_cache_reflects_hits_and_misses(client):
     assert body["total_misses"] == 1
     assert body["total_hits"] == 2
     assert body["hit_rate"] == 2 / 3
+
+
+def test_predict_treats_redis_outage_as_cache_miss(client, monkeypatch):
+    async def redis_down(*args, **kwargs):
+        raise RedisConnectionError("redis is down")
+
+    monkeypatch.setattr(cache._redis, "get", redis_down)
+    monkeypatch.setattr(cache._redis, "setex", redis_down)
+
+    response = client.post(
+        "/predict", json={"text": "redis outage test"}, headers=API_KEY_HEADER
+    )
+
+    assert response.status_code == 200
+    assert response.json()["cached"] is False
