@@ -1,0 +1,54 @@
+# Fly.io config. See "Deploying to Fly.io" in the README for first-time setup.
+# The app name must be globally unique on Fly; change it if it's taken.
+app = "ml-serving-platform"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "infra/Dockerfile"
+
+[deploy]
+  # Runs once per deploy, before any new machine takes traffic.
+  release_command = "alembic upgrade head"
+
+[env]
+  LOG_FORMAT = "json"
+  LOG_LEVEL = "INFO"
+  SHADOW_ENABLED = "false"
+
+# Same image, three process groups, mirroring the Compose services.
+[processes]
+  app = "uvicorn gateway.main:app --host 0.0.0.0 --port 8000"
+  worker = "python -m eval.worker"
+  drift = "python -m eval.drift"
+
+[http_service]
+  processes = ["app"]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "15s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+# Scraped by Fly's managed Prometheus (dashboards at fly-metrics.net).
+[metrics]
+  port = 8000
+  path = "/metrics"
+  processes = ["app"]
+
+# PyTorch plus DistilBERT needs about 1 GB. The workers never import the model.
+[[vm]]
+  processes = ["app"]
+  size = "shared-cpu-1x"
+  memory = "1gb"
+
+[[vm]]
+  processes = ["worker", "drift"]
+  size = "shared-cpu-1x"
+  memory = "256mb"

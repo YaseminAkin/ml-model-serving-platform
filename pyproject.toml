@@ -55,6 +55,9 @@ addopts = "--tb=short"
 # can't follow by default, so DB-backed code would be reported as unexecuted.
 concurrency = ["thread", "greenlet"]
 
+[tool.coverage.report]
+fail_under = 80
+
 [tool.ruff]
 line-length = 88
 target-version = "py311"
