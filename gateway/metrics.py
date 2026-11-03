@@ -23,6 +23,11 @@ cache_hit_total = Counter(
     "Total number of prediction cache hits",
 )
 
+shadow_dropped_total = Counter(
+    "shadow_dropped_total",
+    "Shadow mirrors skipped because too many were already in flight",
+)
+
 active_model_version = Gauge(
     "active_model_version",
     "1 for the currently active (production) model version, 0 otherwise",

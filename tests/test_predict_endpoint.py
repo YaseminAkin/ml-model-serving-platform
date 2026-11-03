@@ -3,6 +3,7 @@
 import hashlib
 import time
 
+from prometheus_client import REGISTRY
 from sqlalchemy import text
 
 from registry import shadow
@@ -99,3 +100,14 @@ async def test_shadow_prediction_failure_is_logged_not_raised(
     assert _predictions_for_version(sync_engine, "v-shadow") == []
     failures = [e for e in log_entries if e["event"] == "shadow_prediction_failed"]
     assert failures[0]["shadow_version"] == "v-shadow"
+
+
+def test_shadow_mirror_is_dropped_once_too_many_are_pending(monkeypatch):
+    monkeypatch.setenv("SHADOW_MAX_PENDING", "0")
+    dropped_before = REGISTRY.get_sample_value("shadow_dropped_total") or 0.0
+    pending_before = len(shadow._background_tasks)
+
+    shadow.schedule_shadow_prediction("great product", "hash", "v-shadow")
+
+    assert len(shadow._background_tasks) == pending_before
+    assert REGISTRY.get_sample_value("shadow_dropped_total") == dropped_before + 1
