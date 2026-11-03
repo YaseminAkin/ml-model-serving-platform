@@ -94,6 +94,10 @@ class EvalResult(Base):
     """An eval score computed for a logged prediction."""
 
     __tablename__ = "eval_results"
+    # Postgres doesn't index foreign keys on its own, and every eval query
+    # (the worker's "unscored" anti-join, /eval/summary, drift windows)
+    # joins predictions to eval_results on this column.
+    __table_args__ = (Index("ix_eval_results_prediction_id", "prediction_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     prediction_id: Mapped[int] = mapped_column(
