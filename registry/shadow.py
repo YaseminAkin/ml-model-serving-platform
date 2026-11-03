@@ -6,14 +6,15 @@ request path — any failure is logged and swallowed.
 """
 
 import asyncio
-import logging
 import os
+
+import structlog
 
 from db.models import Prediction
 from db.session import SessionLocal
 from gateway.models.model import predict
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 
 def is_shadow_enabled() -> bool:
@@ -52,4 +53,4 @@ async def _run_shadow_prediction(
             )
             await db.commit()
     except Exception:
-        logger.exception("shadow prediction failed for version=%s", shadow_version)
+        logger.exception("shadow_prediction_failed", shadow_version=shadow_version)

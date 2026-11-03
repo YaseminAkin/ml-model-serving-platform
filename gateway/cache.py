@@ -1,13 +1,13 @@
 """Redis-backed response cache for inference results."""
 
 import json
-import logging
 import os
 
 import redis.asyncio as redis
+import structlog
 from dotenv import load_dotenv
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 load_dotenv()
 
@@ -32,7 +32,7 @@ async def get_cached_prediction(model_version: str, input_hash: str) -> dict | N
         raw = await _redis.get(_prediction_key(model_version, input_hash))
         await _redis.incr(_HITS_KEY if raw is not None else _MISSES_KEY)
     except redis.RedisError:
-        logger.exception("cache lookup failed, treating as miss")
+        logger.exception("cache_lookup_failed", fallback="miss")
         return None
 
     return json.loads(raw) if raw is not None else None
@@ -49,7 +49,7 @@ async def set_cached_prediction(
             json.dumps(result),
         )
     except redis.RedisError:
-        logger.exception("cache write failed")
+        logger.exception("cache_write_failed")
 
 
 async def get_cache_stats() -> dict:
@@ -58,7 +58,7 @@ async def get_cache_stats() -> dict:
         hits = int(await _redis.get(_HITS_KEY) or 0)
         misses = int(await _redis.get(_MISSES_KEY) or 0)
     except redis.RedisError:
-        logger.exception("cache stats lookup failed")
+        logger.exception("cache_stats_lookup_failed")
         hits = misses = 0
 
     total = hits + misses

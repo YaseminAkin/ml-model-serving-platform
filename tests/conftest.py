@@ -4,9 +4,11 @@ import os
 
 import pytest
 import redis as redis_sync
+import structlog
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from structlog.testing import LogCapture
 
 from db.models import Base
 from gateway.main import app
@@ -59,3 +61,13 @@ async def db_session():
     async with session_maker() as session:
         yield session
     await engine.dispose()
+
+
+@pytest.fixture
+def log_entries():
+    """Captured structlog events, with request-scoped contextvars merged in."""
+    capture = LogCapture()
+    previous_config = structlog.get_config()
+    structlog.configure(processors=[structlog.contextvars.merge_contextvars, capture])
+    yield capture.entries
+    structlog.configure(**previous_config)

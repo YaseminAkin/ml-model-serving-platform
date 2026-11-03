@@ -3,6 +3,7 @@
 import hashlib
 import time
 
+import structlog
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +50,12 @@ async def predict_endpoint(
         metrics.inference_latency_seconds.observe(result["latency_ms"] / 1000)
 
     metrics.request_count.labels(model_version=model_version, status_code="200").inc()
+    # Picked up by the request log line in gateway/middleware.py.
+    structlog.contextvars.bind_contextvars(
+        model_version=model_version,
+        input_length=len(request.text),
+        cache_hit=is_cached,
+    )
 
     db.add(
         Prediction(

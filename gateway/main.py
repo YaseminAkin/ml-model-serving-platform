@@ -8,10 +8,14 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from db.session import SessionLocal
 from gateway import cache
+from gateway.logging_config import configure_logging
 from gateway.metrics import sync_active_model_version_gauge
+from gateway.middleware import RequestLoggingMiddleware
 from gateway.routers import eval as eval_router
 from gateway.routers import models, predict
 from gateway.schemas import CacheMetricsResponse
+
+configure_logging()
 
 
 @asynccontextmanager
@@ -22,6 +26,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="ML Serving Gateway", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(predict.router)
 app.include_router(models.router)

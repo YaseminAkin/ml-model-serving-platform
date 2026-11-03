@@ -8,9 +8,9 @@ and it's just two scalars per model version either way.
 """
 
 import asyncio
-import logging
 import os
 
+import structlog
 from dotenv import load_dotenv
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,8 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from db.models import DriftAlert, EvalResult, Prediction
 from db.session import SessionLocal
 from eval.scorer import CONFIDENCE_METHOD
+from gateway.logging_config import configure_logging
 
-logger = logging.getLogger(__name__)
+# Named explicitly: run via `python -m`, __name__ would be "__main__".
+logger = structlog.get_logger("eval.drift")
 
 load_dotenv()
 
@@ -105,13 +107,12 @@ async def _check_model_version(
     await db.commit()
     await db.refresh(alert)
     logger.warning(
-        "drift detected for model_version=%s: baseline=%.4f rolling=%.4f "
-        "delta=%.4f (threshold=%.4f)",
-        model_version,
-        baseline_mean,
-        rolling_mean,
-        delta,
-        DRIFT_THRESHOLD,
+        "drift_detected",
+        model_version=model_version,
+        baseline_mean=round(baseline_mean, 4),
+        rolling_mean=round(rolling_mean, 4),
+        delta=round(delta, 4),
+        threshold=DRIFT_THRESHOLD,
     )
     return alert
 
@@ -156,18 +157,23 @@ async def run_once(db: AsyncSession) -> list[DriftAlert]:
 
 async def run_forever() -> None:
     """Check for drift on a fixed interval (default hourly)."""
-    logger.info("drift detector starting, interval=%ss", CHECK_INTERVAL_SECONDS)
+    logger.info(
+        "drift_detector_starting",
+        interval_seconds=CHECK_INTERVAL_SECONDS,
+        window_size=WINDOW_SIZE,
+        threshold=DRIFT_THRESHOLD,
+    )
     while True:
         try:
             async with SessionLocal() as db:
                 alerts = await run_once(db)
             if alerts:
-                logger.warning("%d drift alert(s) raised this cycle", len(alerts))
+                logger.warning("drift_alerts_raised", count=len(alerts))
         except Exception:
-            logger.exception("drift check failed")
+            logger.exception("drift_check_failed")
         await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     asyncio.run(run_forever())

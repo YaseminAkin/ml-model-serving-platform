@@ -6,9 +6,9 @@ predictions since scoring reads from the DB rather than the live request.
 """
 
 import asyncio
-import logging
 import os
 
+import structlog
 from dotenv import load_dotenv
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +21,10 @@ from eval.scorer import (
     score_confidence,
     score_llm_judge,
 )
+from gateway.logging_config import configure_logging
 
-logger = logging.getLogger(__name__)
+# Named explicitly: run via `python -m`, __name__ would be "__main__".
+logger = structlog.get_logger("eval.worker")
 
 load_dotenv()
 
@@ -75,18 +77,22 @@ async def run_once(db: AsyncSession) -> int:
 
 async def run_forever() -> None:
     """Poll indefinitely, scoring new predictions as they appear."""
-    logger.info("eval worker starting, poll interval=%ss", POLL_INTERVAL_SECONDS)
+    logger.info(
+        "eval_worker_starting",
+        poll_interval_seconds=POLL_INTERVAL_SECONDS,
+        batch_size=BATCH_SIZE,
+    )
     while True:
         try:
             async with SessionLocal() as db:
                 scored = await run_once(db)
             if scored:
-                logger.info("scored %d prediction(s)", scored)
+                logger.info("predictions_scored", count=scored)
         except Exception:
-            logger.exception("eval worker poll failed")
+            logger.exception("eval_worker_poll_failed")
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     asyncio.run(run_forever())

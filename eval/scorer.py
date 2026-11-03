@@ -1,15 +1,15 @@
 """Prediction scoring methods used by the eval worker."""
 
 import json
-import logging
 import os
 
 import httpx
+import structlog
 from dotenv import load_dotenv
 
 from db.models import Prediction
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 
 load_dotenv()
 
@@ -64,7 +64,7 @@ async def score_llm_judge(prediction: Prediction) -> float | None:
             content = response.json()["choices"][0]["message"]["content"]
             score = float(json.loads(content)["score"])
     except Exception:
-        logger.exception("LLM-judge scoring failed for prediction id=%s", prediction.id)
+        logger.exception("llm_judge_scoring_failed", prediction_id=prediction.id)
         return None
 
     return max(0.0, min(1.0, score))
