@@ -39,7 +39,7 @@ async def eval_summary(
             Prediction.model_version
         )
     )
-    counts = dict(counts_result.all())
+    counts: dict[str, int] = dict(counts_result.tuples().all())
 
     avg_result = await db.execute(
         select(Prediction.model_version, func.avg(EvalResult.score))
@@ -47,17 +47,17 @@ async def eval_summary(
         .where(EvalResult.method == CONFIDENCE_METHOD)
         .group_by(Prediction.model_version)
     )
-    avg_scores = dict(avg_result.all())
+    avg_scores: dict[str, float] = dict(avg_result.tuples().all())
 
     entries = []
     for model_version, prediction_count in counts.items():
-        status, *_ = await drift.get_drift_status(db, model_version)
+        drift_status, *_rest = await drift.get_drift_status(db, model_version)
         entries.append(
             EvalSummaryEntry(
                 model_version=model_version,
                 prediction_count=prediction_count,
                 avg_confidence_score=avg_scores.get(model_version),
-                drift_status=status,
+                drift_status=drift_status,
             )
         )
     return entries

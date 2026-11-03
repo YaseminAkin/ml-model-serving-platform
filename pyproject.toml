@@ -45,6 +45,11 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 addopts = "--tb=short"
 
+[tool.coverage.run]
+# SQLAlchemy's async engine runs DB calls inside greenlets, which coverage
+# can't follow by default, so DB-backed code would be reported as unexecuted.
+concurrency = ["thread", "greenlet"]
+
 [tool.ruff]
 line-length = 88
 target-version = "py311"

@@ -6,7 +6,7 @@ from transformers import pipeline
 
 _MODEL_NAME = "distilbert-base-uncased-finetuned-sst-2-english"
 
-_classifier = pipeline("sentiment-analysis", model=_MODEL_NAME)
+_classifier = pipeline("text-classification", model=_MODEL_NAME)
 
 
 def predict(text: str) -> dict:

@@ -36,7 +36,7 @@ async def predict_endpoint(
     cached_result = await cache.get_cached_prediction(model_version, input_hash)
     is_cached = cached_result is not None
 
-    if is_cached:
+    if cached_result is not None:
         result = {**cached_result, "latency_ms": (time.perf_counter() - start) * 1000}
         metrics.cache_hit_total.inc()
     else:
