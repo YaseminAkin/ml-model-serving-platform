@@ -1,6 +1,9 @@
 """Tests for gateway.models.model.predict."""
 
-from gateway.models.model import predict
+import threading
+
+from gateway.models import model
+from gateway.models.model import predict, predict_async
 
 
 def test_positive_sentiment_returns_positive_label() -> None:
@@ -35,3 +38,19 @@ def test_latency_ms_is_positive_float() -> None:
 
     assert isinstance(result["latency_ms"], float)
     assert result["latency_ms"] > 0
+
+
+async def test_predict_async_runs_on_the_inference_thread(monkeypatch) -> None:
+    threads = []
+
+    def fake_classifier(text):
+        threads.append(threading.current_thread().name)
+        return [{"label": "POSITIVE", "score": 0.9}]
+
+    monkeypatch.setattr(model, "_classifier", fake_classifier)
+
+    result = await predict_async("great product")
+
+    assert result["label"] == "POSITIVE"
+    assert threads[0].startswith("inference")
+    assert threads[0] != threading.current_thread().name

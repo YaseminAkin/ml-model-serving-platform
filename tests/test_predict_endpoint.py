@@ -5,6 +5,8 @@ import time
 
 from sqlalchemy import text
 
+from registry import shadow
+
 API_KEY_HEADER = {"X-API-Key": "dev"}
 
 
@@ -82,3 +84,18 @@ def test_predict_mirrors_to_shadow_when_enabled(client, sync_engine, monkeypatch
 
     assert len(rows) == 1
     assert rows[0].cached is False
+
+
+async def test_shadow_prediction_failure_is_logged_not_raised(
+    sync_engine, monkeypatch, log_entries
+):
+    async def broken_model(text):
+        raise RuntimeError("shadow model crashed")
+
+    monkeypatch.setattr(shadow, "predict_async", broken_model)
+
+    await shadow._run_shadow_prediction("great product", "hash", "v-shadow")
+
+    assert _predictions_for_version(sync_engine, "v-shadow") == []
+    failures = [e for e in log_entries if e["event"] == "shadow_prediction_failed"]
+    assert failures[0]["shadow_version"] == "v-shadow"

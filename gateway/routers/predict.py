@@ -11,7 +11,7 @@ from db.models import Prediction
 from db.session import get_db
 from gateway import cache, metrics
 from gateway.auth import require_api_key
-from gateway.models.model import predict
+from gateway.models.model import predict_async
 from gateway.schemas import PredictRequest, PredictResponse
 from registry import shadow
 from registry.registry import get_production_model_version, get_shadow_model_version
@@ -41,7 +41,7 @@ async def predict_endpoint(
         result = {**cached_result, "latency_ms": (time.perf_counter() - start) * 1000}
         metrics.cache_hit_total.inc()
     else:
-        result = predict(request.text)
+        result = await predict_async(request.text)
         await cache.set_cached_prediction(
             model_version,
             input_hash,

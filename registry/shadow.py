@@ -12,7 +12,7 @@ import structlog
 
 from db.models import Prediction
 from db.session import SessionLocal
-from gateway.models.model import predict
+from gateway.models.model import predict_async
 
 logger = structlog.get_logger(__name__)
 
@@ -39,7 +39,7 @@ async def _run_shadow_prediction(
 ) -> None:
     """Run inference against the shadow model and log the result."""
     try:
-        result = predict(text)
+        result = await predict_async(text)
         async with SessionLocal() as db:
             db.add(
                 Prediction(
