@@ -35,6 +35,9 @@ dev = [
     "mypy>=1.10.0",
     "pre-commit>=3.7.0",
 ]
+load = [
+    "locust>=2.20.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -43,6 +46,8 @@ include = ["gateway*", "registry*", "eval*", "db*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# Only test_*.py, so the Locust script (tests/load_test.py) isn't collected.
+python_files = ["test_*.py"]
 addopts = "--tb=short"
 
 [tool.coverage.run]
