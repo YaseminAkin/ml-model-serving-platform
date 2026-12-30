@@ -9,9 +9,9 @@ A production-style serving stack around a HuggingFace sentiment model. It has a 
 
 The model is deliberately simple (`distilbert-base-uncased-finetuned-sst-2-english`, CPU-friendly). The platform around it is the point.
 
-[![Grafana dashboard during a load test: traffic moves from v1 to v2 after a promotion, and drift alerts appear when the reviews switch to Turkish](docs/grafana.jpg)](https://yaseminakin.github.io/projects/ml-serving-platform/)
+![Grafana dashboard during a load test: traffic moves from v1 to v2 after a promotion, and drift alerts appear when the reviews switch to Turkish](docs/grafana.jpg)
 
-One promotion moves the traffic from v1 to v2. Then the incoming reviews switch from English to Turkish, confidence falls, and drift is flagged. **[Watch the demo and read the case study →](https://yaseminakin.github.io/projects/ml-serving-platform/)**
+One promotion moves the traffic from v1 to v2. Then the incoming reviews switch from English to Turkish, confidence falls, and drift is flagged.
 
 <sub>Recorded in December 2026, when both versions still served the same weights. Each version now loads its own.</sub>
 

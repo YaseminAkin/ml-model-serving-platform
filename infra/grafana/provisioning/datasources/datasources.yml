@@ -13,10 +13,10 @@ datasources:
     type: postgres
     access: proxy
     url: postgres:5432
-    database: mlserving
     user: mlserving
     secureJsonData:
       password: mlserving
     jsonData:
+      database: mlserving
       sslmode: disable
       postgresVersion: 1600
