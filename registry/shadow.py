@@ -36,22 +36,26 @@ def _max_pending() -> int:
     return int(os.environ.get("SHADOW_MAX_PENDING", "100"))
 
 
-def schedule_shadow_prediction(text: str, input_hash: str, shadow_version: str) -> None:
+def schedule_shadow_prediction(
+    text: str, input_hash: str, shadow_version: str, model_path: str
+) -> None:
     """Fire off a shadow prediction in the background, unless already saturated."""
     if len(_background_tasks) >= _max_pending():
         metrics.shadow_dropped_total.inc()
         return
-    task = asyncio.create_task(_run_shadow_prediction(text, input_hash, shadow_version))
+    task = asyncio.create_task(
+        _run_shadow_prediction(text, input_hash, shadow_version, model_path)
+    )
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
 
 
 async def _run_shadow_prediction(
-    text: str, input_hash: str, shadow_version: str
+    text: str, input_hash: str, shadow_version: str, model_path: str
 ) -> None:
     """Run inference against the shadow model and log the result."""
     try:
-        result = await predict_async(text, Priority.SHADOW)
+        result = await predict_async(text, model_path, Priority.SHADOW)
         async with SessionLocal() as db:
             db.add(
                 Prediction(

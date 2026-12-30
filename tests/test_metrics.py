@@ -8,6 +8,8 @@ hit /predict and bump the same counters.
 
 from prometheus_client import REGISTRY
 
+from gateway.models.model import DEFAULT_MODEL_PATH
+
 API_KEY_HEADER = {"X-API-Key": "dev"}
 
 
@@ -65,7 +67,11 @@ def test_predict_cache_hit_increments_cache_hit_total_not_latency(client):
 def test_promote_sets_active_model_version_gauge(client):
     created = client.post(
         "/models",
-        json={"name": "distilbert-sst2", "version": "metrics-v", "path": "/models/v"},
+        json={
+            "name": "distilbert-sst2",
+            "version": "metrics-v",
+            "path": DEFAULT_MODEL_PATH,
+        },
         headers=API_KEY_HEADER,
     ).json()
 

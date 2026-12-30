@@ -19,6 +19,14 @@ class InvalidStateTransitionError(Exception):
     """Raised when a requested status transition isn't allowed."""
 
 
+async def get_model_version(db: AsyncSession, model_id: int) -> ModelVersion:
+    """Look up a version by id."""
+    model = await db.get(ModelVersion, model_id)
+    if model is None:
+        raise ModelVersionNotFoundError(f"Model version {model_id} not found")
+    return model
+
+
 async def create_model_version(
     db: AsyncSession, name: str, version: str, path: str
 ) -> ModelVersion:
@@ -54,9 +62,7 @@ async def promote_model_version(db: AsyncSession, model_id: int) -> ModelVersion
     on the DB (see db/models.py) in case of a race between concurrent
     promote calls.
     """
-    target = await db.get(ModelVersion, model_id)
-    if target is None:
-        raise ModelVersionNotFoundError(f"Model version {model_id} not found")
+    target = await get_model_version(db, model_id)
 
     result = await db.execute(
         select(ModelVersion)
@@ -103,9 +109,7 @@ async def set_shadow_model_version(db: AsyncSession, model_id: int) -> ModelVers
     A version currently in production can't be turned into a shadow — that
     would leave the system without a production version.
     """
-    target = await db.get(ModelVersion, model_id)
-    if target is None:
-        raise ModelVersionNotFoundError(f"Model version {model_id} not found")
+    target = await get_model_version(db, model_id)
     if target.status == ModelStatus.PRODUCTION:
         raise InvalidStateTransitionError(
             "Cannot make the current production version a shadow version"

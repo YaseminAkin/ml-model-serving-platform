@@ -42,7 +42,7 @@ primary_region = "lhr"
   path = "/metrics"
   processes = ["app"]
 
-# PyTorch plus DistilBERT needs about 1 GB. The workers never import the model.
+# PyTorch plus one DistilBERT needs about 1 GB. Allow more to run a shadow too. The workers never import the model.
 [[vm]]
   processes = ["app"]
   size = "shared-cpu-1x"

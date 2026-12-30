@@ -1,6 +1,6 @@
 # The gateway, migrate job and both background workers share one image.
 x-app: &app
-  image: ml-serving-platform:local
+  image: ml-model-serving-platform:local
   build:
     context: ..
     dockerfile: infra/Dockerfile

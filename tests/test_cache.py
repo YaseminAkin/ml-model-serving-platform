@@ -3,11 +3,12 @@
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from gateway import cache
+from gateway.models.model import DEFAULT_MODEL_PATH
 
 API_KEY_HEADER = {"X-API-Key": "dev"}
 
 
-def _register(client, name="distilbert-sst2", version="v1", path="/models/v1"):
+def _register(client, name="distilbert-sst2", version="v1", path=DEFAULT_MODEL_PATH):
     return client.post(
         "/models",
         json={"name": name, "version": version, "path": path},
