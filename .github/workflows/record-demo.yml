@@ -1,0 +1,33 @@
+name: Record demo
+# Temporary: records the README screenshot and portfolio video with the real
+# models, on the record-demo branch only. Output goes to the demo-output branch.
+on:
+  push:
+    branches: [record-demo]
+permissions:
+  contents: write
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SHADOW_ENABLED: "true"
+      DRIFT_CHECK_INTERVAL_SECONDS: "60"
+      LOG_FORMAT: json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright && playwright install --with-deps chromium && sudo apt-get install -y ffmpeg fonts-inter
+      - run: docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 1200 gateway eval-worker drift-detector prometheus grafana || docker compose -f infra/docker-compose.yml ps -a
+      - run: for i in $(seq 60); do curl -sf localhost:3000/api/health && curl -sf localhost:8000/health && exit 0; sleep 3; done; exit 1
+      - run: python demo/record.py run
+      - run: python demo/record.py compose
+      - name: Publish output
+        if: always()
+        run: |
+          mkdir -p /tmp/o && cp demo/out/*.* /tmp/o/ 2>/dev/null || true
+          docker compose -f infra/docker-compose.yml logs --no-color --tail 200 > /tmp/o/compose.log 2>&1 || true
+          cd /tmp/o && git init -q -b demo-output && git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Demo output"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" demo-output
