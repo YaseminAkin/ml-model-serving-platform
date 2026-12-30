@@ -1,4 +1,10 @@
-"""Model registry endpoints: register, list, and promote model versions."""
+"""Model registry endpoints: register, list, and promote model versions.
+
+A version's weights are loaded before it can take the shadow or production
+slot. One that doesn't load is refused, and the current version keeps serving.
+"""
+
+import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,18 +13,30 @@ from db.models import ModelVersion
 from db.session import get_db
 from gateway.auth import require_api_key
 from gateway.metrics import sync_active_model_version_gauge
+from gateway.models.model import ModelLoadError, load_model
 from gateway.schemas import ModelCreateRequest, ModelResponse
 from registry.registry import (
     DuplicateModelVersionError,
     InvalidStateTransitionError,
     ModelVersionNotFoundError,
     create_model_version,
+    get_model_version,
     list_model_versions,
     promote_model_version,
     set_shadow_model_version,
 )
 
 router = APIRouter()
+
+
+async def _load_weights(db: AsyncSession, model_id: int) -> None:
+    model = await get_model_version(db, model_id)
+    # In a thread, so requests keep being served while the weights load.
+    await asyncio.to_thread(load_model, model.path)
+
+
+def _load_failed(exc: ModelLoadError) -> HTTPException:
+    return HTTPException(status_code=422, detail=str(exc))
 
 
 @router.post(
@@ -48,7 +66,10 @@ async def shadow_model(
 ) -> ModelVersion:
     """Mark a model version as the shadow candidate, demoting the incumbent."""
     try:
+        await _load_weights(db, model_id)
         return await set_shadow_model_version(db, model_id)
+    except ModelLoadError as exc:
+        raise _load_failed(exc) from exc
     except ModelVersionNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -76,7 +97,10 @@ async def promote_model(
 ) -> ModelVersion:
     """Promote a model version to production, demoting the incumbent."""
     try:
+        await _load_weights(db, model_id)
         promoted = await promote_model_version(db, model_id)
+    except ModelLoadError as exc:
+        raise _load_failed(exc) from exc
     except ModelVersionNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)

@@ -1,9 +1,13 @@
 """Integration tests for the model registry endpoints."""
 
+import pytest
+
+from gateway.models.model import DEFAULT_MODEL_PATH
+
 API_KEY_HEADER = {"X-API-Key": "dev"}
 
 
-def _register(client, name="distilbert-sst2", version="v1", path="/models/v1"):
+def _register(client, name="distilbert-sst2", version="v1", path=DEFAULT_MODEL_PATH):
     return client.post(
         "/models",
         json={"name": name, "version": version, "path": path},
@@ -112,3 +116,19 @@ def test_shadow_nonexistent_id_returns_404(client):
     response = client.put("/models/999999/shadow", headers=API_KEY_HEADER)
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("slot", ["promote", "shadow"])
+def test_version_whose_weights_do_not_load_is_refused(client, slot):
+    v1 = _register(client, version="v1").json()
+    broken = _register(client, version="v2", path="./no-such-model").json()
+    client.put(f"/models/{v1['id']}/promote", headers=API_KEY_HEADER)
+
+    response = client.put(f"/models/{broken['id']}/{slot}", headers=API_KEY_HEADER)
+
+    assert response.status_code == 422
+    models = client.get("/models", headers=API_KEY_HEADER).json()
+    assert {m["version"]: m["status"] for m in models} == {
+        "v1": "production",
+        "v2": "staging",
+    }

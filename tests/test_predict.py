@@ -3,8 +3,17 @@
 import asyncio
 import threading
 
+import pytest
+
 from gateway.models import model
-from gateway.models.model import Priority, predict, predict_async
+from gateway.models.model import (
+    DEFAULT_MODEL_PATH,
+    ModelLoadError,
+    Priority,
+    load_model,
+    predict,
+    predict_async,
+)
 
 
 def test_positive_sentiment_returns_positive_label() -> None:
@@ -48,7 +57,7 @@ async def test_predict_async_runs_on_the_inference_thread(monkeypatch) -> None:
         threads.append(threading.current_thread().name)
         return [{"label": "POSITIVE", "score": 0.9}]
 
-    monkeypatch.setattr(model, "_classifier", fake_classifier)
+    monkeypatch.setattr(model, "load_model", lambda path: fake_classifier)
 
     result = await predict_async("great product")
 
@@ -70,11 +79,11 @@ async def test_production_inference_jumps_ahead_of_queued_shadow_work(
         served.append(text)
         return [{"label": "POSITIVE", "score": 0.9}]
 
-    monkeypatch.setattr(model, "_classifier", fake_classifier)
+    monkeypatch.setattr(model, "load_model", lambda path: fake_classifier)
 
     running = asyncio.ensure_future(predict_async("already running"))
     await asyncio.to_thread(busy.wait, 5)
-    shadow = asyncio.ensure_future(predict_async("shadow", Priority.SHADOW))
+    shadow = asyncio.ensure_future(predict_async("shadow", priority=Priority.SHADOW))
     await asyncio.sleep(0)
     production = asyncio.ensure_future(predict_async("production"))
     await asyncio.sleep(0)
@@ -82,3 +91,12 @@ async def test_production_inference_jumps_ahead_of_queued_shadow_work(
     await asyncio.gather(running, shadow, production)
 
     assert served == ["already running", "production", "shadow"]
+
+
+def test_model_is_loaded_once_per_path() -> None:
+    assert load_model(DEFAULT_MODEL_PATH) is load_model(DEFAULT_MODEL_PATH)
+
+
+def test_unknown_model_path_raises_model_load_error() -> None:
+    with pytest.raises(ModelLoadError, match="no-such-model"):
+        load_model("./no-such-model")

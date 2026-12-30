@@ -22,9 +22,11 @@ RUN pip install -e .
 
 # Bake the model weights into the image, so containers start without
 # reaching the HuggingFace Hub and every replica serves identical weights.
-# Must match _MODEL_NAME in gateway/models/model.py.
-ARG MODEL_NAME=distilbert-base-uncased-finetuned-sst-2-english
-RUN python -c "from transformers import pipeline; pipeline('text-classification', model='${MODEL_NAME}')"
+# The Hub is offline at runtime, so only the models listed here can be
+# registered by Hub id and served. The first must match DEFAULT_MODEL_PATH in
+# gateway/models/model.py.
+ARG MODELS="distilbert-base-uncased-finetuned-sst-2-english lvwerra/distilbert-imdb"
+RUN python -c "import sys; from transformers import pipeline; [pipeline('text-classification', model=m) for m in sys.argv[1:]]" ${MODELS}
 
 COPY . .
 

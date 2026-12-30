@@ -1,4 +1,4 @@
-"""Sentiment analysis inference using a HuggingFace pipeline."""
+"""Sentiment analysis inference using HuggingFace pipelines, one per model path."""
 
 import asyncio
 import enum
@@ -10,9 +10,32 @@ from concurrent.futures import Future
 
 from transformers import pipeline
 
-_MODEL_NAME = "distilbert-base-uncased-finetuned-sst-2-english"
+# Served as "v1" until a version is promoted in the registry.
+DEFAULT_MODEL_PATH = "distilbert-base-uncased-finetuned-sst-2-english"
 
-_classifier = pipeline("text-classification", model=_MODEL_NAME)
+
+class ModelLoadError(Exception):
+    """Raised when a version's weights can't be loaded from its path."""
+
+
+# Loaded pipelines by path. Two versions with the same path share one copy.
+_classifiers: dict = {}
+_load_lock = threading.Lock()
+
+
+def load_model(path: str):
+    """Return the pipeline for `path`, loading it on first use.
+
+    `path` is a HuggingFace Hub id or a local directory. Loading takes
+    seconds, so callers on the event loop should run this in a thread.
+    """
+    with _load_lock:
+        if path not in _classifiers:
+            try:
+                _classifiers[path] = pipeline("text-classification", model=path)
+            except Exception as exc:
+                raise ModelLoadError(f"Could not load a model from '{path}'") from exc
+        return _classifiers[path]
 
 
 class Priority(enum.IntEnum):
@@ -22,10 +45,11 @@ class Priority(enum.IntEnum):
     SHADOW = 1
 
 
-def predict(text: str) -> dict:
-    """Run sentiment analysis on `text` and return label, score, and latency."""
+def predict(text: str, model_path: str = DEFAULT_MODEL_PATH) -> dict:
+    """Classify `text` with the model at `model_path`: label, score and latency."""
+    classifier = load_model(model_path)
     start = time.perf_counter()
-    result = _classifier(text)[0]
+    result = classifier(text)[0]
     latency_ms = (time.perf_counter() - start) * 1000
 
     return {
@@ -55,18 +79,18 @@ class _InferenceWorker:
         self._sequence = itertools.count()
         threading.Thread(target=self._run, name="inference", daemon=True).start()
 
-    def submit(self, text: str, priority: Priority) -> Future:
+    def submit(self, text: str, model_path: str, priority: Priority) -> Future:
         future: Future = Future()
-        self._queue.put((priority, next(self._sequence), text, future))
+        self._queue.put((priority, next(self._sequence), text, model_path, future))
         return future
 
     def _run(self) -> None:
         while True:
-            _, _, text, future = self._queue.get()
+            _, _, text, model_path, future = self._queue.get()
             if not future.set_running_or_notify_cancel():
                 continue
             try:
-                future.set_result(predict(text))
+                future.set_result(predict(text, model_path))
             except Exception as exc:
                 future.set_exception(exc)
 
@@ -74,6 +98,12 @@ class _InferenceWorker:
 _inference_worker = _InferenceWorker()
 
 
-async def predict_async(text: str, priority: Priority = Priority.PRODUCTION) -> dict:
+async def predict_async(
+    text: str,
+    model_path: str = DEFAULT_MODEL_PATH,
+    priority: Priority = Priority.PRODUCTION,
+) -> dict:
     """`predict`, run on the inference thread so the event loop stays free."""
-    return await asyncio.wrap_future(_inference_worker.submit(text, priority))
+    return await asyncio.wrap_future(
+        _inference_worker.submit(text, model_path, priority)
+    )

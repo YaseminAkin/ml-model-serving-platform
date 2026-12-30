@@ -4,14 +4,14 @@ import hashlib
 import time
 
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import Prediction
 from db.session import get_db
 from gateway import cache, metrics
 from gateway.auth import require_api_key
-from gateway.models.model import predict_async
+from gateway.models.model import DEFAULT_MODEL_PATH, ModelLoadError, predict_async
 from gateway.schemas import PredictRequest, PredictResponse
 from registry import shadow
 from registry.registry import get_production_model_version, get_shadow_model_version
@@ -32,6 +32,7 @@ async def predict_endpoint(
 
     production = await get_production_model_version(db)
     model_version = production.version if production else DEFAULT_MODEL_VERSION
+    model_path = production.path if production else DEFAULT_MODEL_PATH
 
     start = time.perf_counter()
     cached_result = await cache.get_cached_prediction(model_version, input_hash)
@@ -41,7 +42,12 @@ async def predict_endpoint(
         result = {**cached_result, "latency_ms": (time.perf_counter() - start) * 1000}
         metrics.cache_hit_total.inc()
     else:
-        result = await predict_async(request.text)
+        try:
+            result = await predict_async(request.text, model_path)
+        except ModelLoadError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
         await cache.set_cached_prediction(
             model_version,
             input_hash,
@@ -73,7 +79,7 @@ async def predict_endpoint(
         shadow_version = await get_shadow_model_version(db)
         if shadow_version is not None:
             shadow.schedule_shadow_prediction(
-                request.text, input_hash, shadow_version.version
+                request.text, input_hash, shadow_version.version, shadow_version.path
             )
 
     return PredictResponse(
