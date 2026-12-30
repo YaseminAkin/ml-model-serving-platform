@@ -1,6 +1,6 @@
 # ML Serving Platform
 
-[![Checks](https://github.com/YaseminAkin/ml-serving-platform/actions/workflows/pr-checks.yml/badge.svg?branch=main)](https://github.com/YaseminAkin/ml-serving-platform/actions/workflows/pr-checks.yml)
+[![Checks](https://github.com/YaseminAkin/ml-model-serving-platform/actions/workflows/pr-checks.yml/badge.svg?branch=main)](https://github.com/YaseminAkin/ml-model-serving-platform/actions/workflows/pr-checks.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688)
 ![Code style: black](https://img.shields.io/badge/code%20style-black-000000)
@@ -9,16 +9,23 @@ A production-style serving stack around a HuggingFace sentiment model. It has a 
 
 The model is deliberately simple (`distilbert-base-uncased-finetuned-sst-2-english`, CPU-friendly). The platform around it is the point.
 
+[![Grafana dashboard during a load test: traffic moves from v1 to v2 after a promotion, and drift alerts appear when the reviews switch to Turkish](docs/grafana.jpg)](https://yaseminakin.github.io/projects/ml-serving-platform/)
+
+One promotion moves the traffic from v1 to v2. Then the incoming reviews switch from English to Turkish, confidence falls, and drift is flagged. **[Watch the demo and read the case study →](https://yaseminakin.github.io/projects/ml-serving-platform/)**
+
+<sub>Recorded in December 2026, when both versions still served the same weights. Each version now loads its own.</sub>
+
 ## Features
 
 - **Model registry** with a `staging → shadow → production → archived` lifecycle, one-call promotion and instant rollback.
+- **A real model per version**: each version loads its own weights from its `path`. A version whose weights don't load is refused before it can take traffic.
 - **Shadow deployments**: live traffic is mirrored to a candidate version in the background. Shadow inference runs at a lower priority than production and is shed under load, so a busy shadow can't build a queue in front of real requests.
 - **Prediction cache** in Redis, keyed by model version and input hash, so a promotion can never serve stale predictions.
 - **Async evaluation**: a separate worker scores every logged prediction, using the model's own confidence and, optionally, an LLM-as-judge.
 - **Drift detection**: an hourly job compares each version's recent confidence against its baseline and records alerts.
 - **Observability**: Prometheus metrics, a Grafana dashboard provisioned from the repo (dashboard-as-code), and one structured log line per request, tagged with a request ID.
 - **Load-tested**: a Locust scenario with 50 concurrent users, with [results below](#load-test).
-- **CI/CD**: lint, type-check and 66 integration tests (with an 80% coverage floor) gate every PR. Each green commit on `main` builds an image to GHCR and deploys to Fly.io.
+- **CI/CD**: lint, type-check and 73 tests (with an 80% coverage floor) gate every PR. Each green commit on `main` builds an image to GHCR and deploys to Fly.io.
 
 ## Architecture
 
@@ -117,8 +124,8 @@ Interactive docs are served at `/docs`. Endpoints marked 🔑 need the `X-API-Ke
 | `POST` | `/predict` | 🔑 | Classify text and return label, score, model version, cache status and latency |
 | `POST` | `/models` | 🔑 | Register a model version (starts in `staging`) |
 | `GET` | `/models` | 🔑 | List registered versions, newest first |
-| `PUT` | `/models/{id}/shadow` | 🔑 | Make a version the shadow candidate |
-| `PUT` | `/models/{id}/promote` | 🔑 | Promote a version to production (the previous one is archived) |
+| `PUT` | `/models/{id}/shadow` | 🔑 | Load a version's weights and make it the shadow candidate |
+| `PUT` | `/models/{id}/promote` | 🔑 | Load a version's weights and promote it to production (the previous one is archived) |
 | `GET` | `/eval/summary` | 🔑 | Per-version prediction count, average confidence and live drift status |
 | `GET` | `/eval/predictions?version=` | 🔑 | Paginated prediction browser with confidence and LLM-judge scores |
 | `GET` | `/alerts` | 🔑 | Drift alert history, newest first |
@@ -153,14 +160,14 @@ Start the stack with `SHADOW_ENABLED=true make up`, then:
 KEY='X-API-Key: dev'
 JSON='Content-Type: application/json'
 
-# Register two versions and put v1 live
+# v1 was fine-tuned on SST-2 (short review snippets), v2 on IMDb (full reviews). Put v1 live
 curl -s -X POST localhost:8000/models -H "$KEY" -H "$JSON" \
   -d '{"name": "sentiment", "version": "v1", "path": "distilbert-base-uncased-finetuned-sst-2-english"}'
 curl -s -X POST localhost:8000/models -H "$KEY" -H "$JSON" \
-  -d '{"name": "sentiment", "version": "v2", "path": "distilbert-base-uncased-finetuned-sst-2-english"}'
+  -d '{"name": "sentiment", "version": "v2", "path": "lvwerra/distilbert-imdb"}'
 curl -s -X PUT localhost:8000/models/1/promote -H "$KEY"
 
-# Mirror live traffic to v2 without affecting responses
+# Mirror live traffic to v2. Its weights are loaded first; responses still come from v1
 curl -s -X PUT localhost:8000/models/2/shadow -H "$KEY"
 
 # ...send some /predict traffic, then compare the two versions
@@ -177,8 +184,8 @@ curl -s -X PUT localhost:8000/models/2/promote -H "$KEY"
 All you need is Docker. Three commands bring up the whole system: Postgres, Redis, a one-shot migration job, the gateway, the eval worker, the drift detector, Prometheus and Grafana.
 
 ```bash
-git clone https://github.com/YaseminAkin/ml-serving-platform.git
-cd ml-serving-platform
+git clone https://github.com/YaseminAkin/ml-model-serving-platform.git
+cd ml-model-serving-platform
 make up      # docker compose -f infra/docker-compose.yml up -d
 ```
 
@@ -188,7 +195,7 @@ make up      # docker compose -f infra/docker-compose.yml up -d
 | Prometheus | http://localhost:9090 |
 | Grafana (anonymous view; admin login `admin` / `admin`) | http://localhost:3000 |
 
-The first build downloads CPU-only PyTorch and bakes the DistilBERT weights into the image, so it takes a few minutes. After that the gateway starts in seconds and never needs the HuggingFace Hub. `make logs` follows the gateway and worker logs, and `make down` stops everything.
+The first build downloads CPU-only PyTorch and bakes the weights of both models into the image, so it takes a few minutes. After that the gateway starts in seconds and never needs the HuggingFace Hub. `make logs` follows the gateway and worker logs, and `make down` stops everything.
 
 ### Developing without Docker for the app
 
@@ -238,7 +245,7 @@ pip install -e ".[load]"
 make load-test
 ```
 
-Results from a fresh stack (v1 in production, v2 registered as the shadow), with the stack in Docker Compose and Locust on the host. Measured on an Apple M4, Docker Desktop VM with 10 CPUs and 8 GB:
+Results from a fresh stack (v1 in production, v2 registered as the shadow, both serving the same DistilBERT weights at the time), with the stack in Docker Compose and Locust on the host. Measured on an Apple M4, Docker Desktop VM with 10 CPUs and 8 GB:
 
 | | Shadow mode off | Shadow mode on |
 | --- | ---: | ---: |
@@ -290,14 +297,14 @@ flowchart LR
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
 | `pr-checks.yml` | Every PR and push to `main` | ruff, black and mypy, then the test suite against Postgres 16 and Redis 7 service containers, after applying the Alembic migrations |
-| `build.yml` | Checks passing on `main` | Builds the multi-stage image and pushes it to `ghcr.io/yaseminakin/ml-serving-platform`, tagged `sha-<commit>` and `latest` |
+| `build.yml` | Checks passing on `main` | Builds the multi-stage image and pushes it to `ghcr.io/yaseminakin/ml-model-serving-platform`, tagged `sha-<commit>` and `latest` |
 | `deploy.yml` | Build succeeding | `flyctl deploy`. Skipped, not failed, until a `FLY_API_TOKEN` secret exists |
 
 Chaining the workflows means an image is never published, and nothing is deployed, from a commit that failed a check.
 
 ## Deploying to Fly.io
 
-`fly.toml` runs the same image as three process groups (`app`, `worker`, `drift`), mirroring the Compose services. It applies migrations as the release command before each rollout, and lets Fly's managed Prometheus scrape `/metrics`. The gateway machine gets 1 GB of memory for PyTorch and the model. The workers never load the model and get 256 MB.
+`fly.toml` runs the same image as three process groups (`app`, `worker`, `drift`), mirroring the Compose services. It applies migrations as the release command before each rollout, and lets Fly's managed Prometheus scrape `/metrics`. The gateway machine gets 1 GB of memory for PyTorch and one model, so raise it before turning on shadow mode. The workers never load the model and get 256 MB.
 
 One-time setup with [`flyctl`](https://fly.io/docs/flyctl/install/):
 
@@ -322,7 +329,7 @@ For continuous deployment, create a deploy token with `fly tokens create deploy`
 - **Why Redis for the cache?** Per-key TTLs, sub-millisecond lookups, and atomic counters for the hit rate. It's also shared, so every gateway replica sees the same cache, where an in-process cache would be per replica and empty after every deploy.
 - **Why Postgres with Alembic migrations?** The registry needs transactions, row locks and partial unique indexes to guarantee one production version. Migrations give the schema a reviewable history, applied the same way locally, in CI and in the Fly release command.
 - **Why async evaluation?** An LLM-judge call takes hundreds of milliseconds and can fail. On the request path it would add both latency and a failure mode. Scoring from the database also means new scoring methods can be back-filled over historical predictions.
-- **Why a multi-stage Docker build?** The builder stage has compilers and build tooling. The runtime stage copies only the installed packages, the app and the model weights. Installing CPU-only PyTorch matters even more: the default x86_64 wheel bundles several GB of CUDA libraries a CPU service never loads. The image is about 620 MB compressed.
+- **Why a multi-stage Docker build?** The builder stage has compilers and build tooling. The runtime stage copies only the installed packages, the app and the model weights. Installing CPU-only PyTorch matters even more: the default x86_64 wheel bundles several GB of CUDA libraries a CPU service never loads. With one model baked in, the image was about 620 MB compressed.
 - **Why dashboard-as-code?** A dashboard built by clicking around Grafana disappears with its container. Committed as JSON and YAML, it's reproducible, reviewable and version-controlled.
 - **Why structured logs?** A log aggregator can filter JSON by `model_version` or follow one `request_id` across lines without regex. Plain-text logs can't be queried like that.
 
@@ -334,7 +341,8 @@ For continuous deployment, create a deploy token with `fly tokens create deploy`
 - **"One production version" is guaranteed by the database.** Application logic takes row locks, and partial unique indexes on `status` catch concurrent promotions.
 - **Drift is computed in SQL.** Windowed `AVG()` subqueries return two numbers per version, instead of pulling hundreds of rows into Python.
 - **Request logging is pure ASGI middleware.** Starlette's `BaseHTTPMiddleware` runs the endpoint in a child task, so fields the endpoint binds to the log context (model version, cache hit) would never reach the request's log line.
-- **Containers are self-contained.** Model weights are baked into the image and the Hub is switched to offline mode, so startup doesn't depend on a third-party download and every replica serves identical weights.
+- **Weights load before traffic moves.** Promoting or shadowing a version loads its model first, off the event loop. If that fails, the API returns 422 and the current version keeps serving. Live versions are also loaded at startup.
+- **Containers are self-contained.** The weights of the models listed in `infra/Dockerfile` are baked into the image and the Hub is switched to offline mode, so startup doesn't depend on a third-party download and every replica serves identical weights.
 
 ## Project structure
 
@@ -351,7 +359,9 @@ fly.toml        Fly.io app config
 
 ## Roadmap
 
-- Load each registered version's weights from its `path`. Today every version serves the same DistilBERT pipeline, so shadow comparisons exercise the plumbing rather than two different models.
+- Report how often the shadow agrees with production on the same input, not only each version's average confidence.
+- Unload the weights of archived versions. Every model loaded since startup stays in memory.
+- Re-run the load test with two different models.
 - Give shadow inference its own capacity (a second pipeline or machine), so it neither adds tail latency to production nor sheds most mirrors at peak load.
 - Per-key rate limiting in the gateway.
-- Add a Grafana screenshot and the live demo link to this README.
+- Host a live instance.
