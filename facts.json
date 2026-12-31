@@ -1,0 +1,151 @@
+{
+ "answers": [
+  {
+   "label": "POSITIVE",
+   "score": 0.9986562728881836,
+   "model_version": "v1",
+   "cached": false,
+   "latency_ms": 25.19981000000371
+  },
+  {
+   "label": "POSITIVE",
+   "score": 0.9986562728881836,
+   "model_version": "v1",
+   "cached": true,
+   "latency_ms": 0.6584139999858962
+  },
+  [
+   {
+    "id": 6,
+    "model_version": "v2",
+    "text": "This restaurant exceeded my expectations.",
+    "label": "NEGATIVE",
+    "score": 0.6856916546821594,
+    "cached": false,
+    "timestamp": "2026-12-31T00:24:32.285872",
+    "confidence_score": 0.6856916546821594,
+    "llm_judge_score": null
+   }
+  ]
+ ],
+ "requests": 18739,
+ "failed": 0,
+ "seen_by_both": 782,
+ "disagree": 127,
+ "disagree_examples": [
+  [
+   "Customer support exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "Our hotel room exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "The app exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "The battery life exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "The battery life made my week.",
+   "NEGATIVE",
+   "POSITIVE"
+  ],
+  [
+   "The delivery exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "The product exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "The service exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "This film exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ],
+  [
+   "This restaurant exceeded my expectations.",
+   "POSITIVE",
+   "NEGATIVE"
+  ]
+ ],
+ "pool_seen_by_both": 100,
+ "pool_disagree": 10,
+ "mean_score": {
+  "v1": 0.9783572639193376,
+  "v2": 0.9073257870076562
+ },
+ "alerts": [
+  {
+   "id": 3,
+   "model_version": "v2",
+   "baseline_mean": 0.9259135559797287,
+   "rolling_mean": 0.5705417709350586,
+   "delta": 0.35537178504467004,
+   "threshold": 0.1,
+   "created_at": "2026-12-31T00:31:18.929551"
+  },
+  {
+   "id": 2,
+   "model_version": "v2",
+   "baseline_mean": 0.9259135559797287,
+   "rolling_mean": 0.5712730045318604,
+   "delta": 0.3546405514478683,
+   "threshold": 0.1,
+   "created_at": "2026-12-31T00:30:18.836343"
+  },
+  {
+   "id": 1,
+   "model_version": "v2",
+   "baseline_mean": 0.9259135559797287,
+   "rolling_mean": 0.5681231231689453,
+   "delta": 0.3577904328107834,
+   "threshold": 0.1,
+   "created_at": "2026-12-31T00:29:18.739627"
+  }
+ ],
+ "summary": [
+  {
+   "model_version": "v1",
+   "prediction_count": 7379,
+   "avg_confidence_score": 0.9891551237779026,
+   "drift_status": "ok"
+  },
+  {
+   "model_version": "v2",
+   "prediction_count": 17158,
+   "avg_confidence_score": 0.7880346846165031,
+   "drift_status": "alert"
+  }
+ ],
+ "shadow_dropped": [
+  {
+   "metric": {
+    "__name__": "shadow_dropped_total",
+    "instance": "gateway:8000",
+    "job": "gateway"
+   },
+   "value": [
+    1798677081.233,
+    "1583"
+   ]
+  }
+ ],
+ "turkish_after_s": 250.3733081817627,
+ "seconds": 380.3733878135681
+}
