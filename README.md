@@ -1,4 +1,4 @@
-# ML Serving Platform
+# ML Model Serving Platform
 
 [![Checks](https://github.com/YaseminAkin/ml-model-serving-platform/actions/workflows/pr-checks.yml/badge.svg?branch=main)](https://github.com/YaseminAkin/ml-model-serving-platform/actions/workflows/pr-checks.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
@@ -7,13 +7,13 @@
 
 A production-style serving stack around a HuggingFace sentiment model. It has a versioned model registry with promotion and shadow deployments, a Redis prediction cache, an async evaluation worker (model confidence plus an optional LLM judge), statistical drift detection, Prometheus + Grafana observability, structured JSON logs, and a CI/CD pipeline that ends in a Fly.io deploy.
 
-The model is deliberately simple (`distilbert-base-uncased-finetuned-sst-2-english`, CPU-friendly). The platform around it is the point.
+The models are deliberately simple: two CPU-friendly DistilBERT versions, `distilbert-base-uncased-finetuned-sst-2-english` as v1 and `lvwerra/distilbert-imdb` as v2. The platform around them is the point.
 
 ![Grafana dashboard during a load test: traffic moves from v1 to v2 after a promotion, and drift alerts appear when the reviews switch to Turkish](docs/grafana.jpg)
 
-One promotion moves the traffic from v1 to v2. Then the incoming reviews switch from English to Turkish, confidence falls, and drift is flagged.
+One promotion moves the traffic from v1 to v2. Then the incoming reviews switch from English to Turkish, v2's average confidence falls from 0.93 to 0.57, and drift is flagged. For this run the drift check ran every minute instead of every hour.
 
-<sub>Recorded in December 2026, when both versions still served the same weights. Each version now loads its own.</sub>
+**What shadow mode caught.** Before the promotion, v2 answered the same live traffic in the background. On a pool of 100 test sentences the two models disagreed on 10. Nine of those were praise such as "This restaurant exceeded my expectations.", which v2 read as negative. No caller saw those answers.
 
 ## Features
 
