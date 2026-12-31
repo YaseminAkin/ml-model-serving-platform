@@ -14,7 +14,7 @@ GRAFANA = os.environ.get("GRAFANA", "http://localhost:3000")
 OUT = Path(os.environ.get("OUT", "demo/out")); FRAMES = OUT / "frames"
 SPEED = float(os.environ.get("SPEED", "1"))  # <1 shortens the traffic phases for a dry run
 V1, V2 = "distilbert-base-uncased-finetuned-sst-2-english", "lvwerra/distilbert-imdb"
-TEXT = "The coffee was cold but the view was lovely"
+TEXT = "This restaurant exceeded my expectations."
 FPS = 12.5
 
 def call(method, path, body=None):
@@ -101,9 +101,10 @@ def run():
             b.locator("tr[data-param-name='version'] input").fill("v2"); b.locator("tr[data-param-name='limit'] input").fill("1"); b.locator("tr[data-param-name='x-api-key'] input").fill("dev")
         b = swagger(film, ops["get", "/eval/predictions"], fill)
         b.get_by_role("button", name="Execute").click(); b.locator(".live-responses-table pre").first.wait_for(); time.sleep(0.4)
-        film.caption("Meanwhile v2, a different model, answered in the shadows"); scroll(film, ".live-responses-table", 60, 1); film.hold(3.4)
+        film.caption("In shadow mode v2 reads the same praise as negative. No caller sees it"); scroll(film, ".live-responses-table", 60, 1); film.hold(3.4)
         shadow = b.locator(".live-responses-table pre").first.inner_text()
         print(first, second, shadow, sep="\n")
+        assert json.loads(first)["label"] == "POSITIVE" and json.loads(shadow)[0]["label"] == "NEGATIVE", "caption would be wrong"
 
         load = Traffic(); start = time.time(); load.start(); time.sleep(150 * SPEED)
         eng = {v: {r["text"]: r for r in call("GET", f"/eval/predictions?version={v}&limit=5000")} for v in ("v1", "v2")}
